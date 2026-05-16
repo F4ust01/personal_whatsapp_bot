@@ -6,7 +6,8 @@ const { getTodayString, formatDateDisplay } = require('./utils/date');
 const calendarPath = path.join(__dirname, 'storage', 'calendar.json');
 
 /**
- * Lee el calendario desde disco de forma segura.
+ * Lee el calendario completo desde disco.
+ * Estructura: { chatId: { "YYYY-MM-DD": "texto" } }
  * @returns {Object}
  */
 function readCalendar() {
@@ -20,49 +21,61 @@ function readCalendar() {
 }
 
 /**
- * Inicia el cron job que envía recordatorios diarios a las 08:00.
- * @param {import('whatsapp-web.js').Client} client - Cliente de WhatsApp listo
+ * Inicia el cron job que envía recordatorios a las 08:00.
+ * Itera sobre TODOS los chats registrados en calendar.json
+ * y envía un recordatorio a cada uno que tenga evento hoy.
+ * @param {import('whatsapp-web.js').Client} client
  */
 function startScheduler(client) {
-  const chatId = process.env.CHAT_ID;
-
-  if (!chatId) {
-    console.warn('[SCHEDULER] ⚠️  CHAT_ID no definido en .env. Los recordatorios automáticos están desactivados.');
-    console.warn('[SCHEDULER]    Usá /id en WhatsApp para obtener tu chatId y agregalo al .env');
-    return;
-  }
-
-  console.log(`[SCHEDULER] Recordatorios activados → enviando a ${chatId} todos los días a las 08:00`);
-
-  // Zona horaria configurable vía .env (default: America/Argentina/Buenos_Aires)
   const timezone = process.env.TIMEZONE || 'America/Argentina/Buenos_Aires';
 
-  // Cron: todos los días a las 08:00
+  console.log(`[SCHEDULER] Recordatorios activados — todos los días a las 08:00 (${timezone})`);
+  console.log('[SCHEDULER] Se enviará a cada chat que tenga evento agendado para el día.');
+
   cron.schedule(
     '0 8 * * *',
     async () => {
       const today = getTodayString();
       const displayDate = formatDateDisplay(today);
       const calendar = readCalendar();
+      const chatIds = Object.keys(calendar);
 
-      console.log(`[SCHEDULER] Verificando eventos para hoy: ${today}`);
+      if (chatIds.length === 0) {
+        console.log('[SCHEDULER] No hay chats registrados en calendar.json. Nada que enviar.');
+        return;
+      }
 
-      if (calendar[today]) {
-        const message = `🔔 *Recordatorio* — ${displayDate}\n📌 ${calendar[today]}`;
+      console.log(`[SCHEDULER] Verificando eventos para hoy (${today}) en ${chatIds.length} chat(s)...`);
+
+      let sent = 0;
+      let skipped = 0;
+
+      for (const chatId of chatIds) {
+        const chatEvents = calendar[chatId];
+        if (!chatEvents || !chatEvents[today]) {
+          skipped++;
+          continue;
+        }
+
+        const eventText = chatEvents[today];
+        const message = `🔔 *Recordatorio* — ${displayDate}\n📌 ${eventText}`;
+
         try {
           await client.sendMessage(chatId, message);
-          console.log(`[SCHEDULER] Recordatorio enviado: "${calendar[today]}"`);
+          console.log(`[SCHEDULER] ✓ Enviado a ${chatId}: "${eventText}"`);
+          sent++;
         } catch (err) {
-          console.error('[SCHEDULER] Error enviando recordatorio:', err);
+          console.error(`[SCHEDULER] ✗ Error enviando a ${chatId}:`, err.message || err);
         }
-      } else {
-        console.log('[SCHEDULER] Sin eventos para hoy. No se envía recordatorio.');
+
+        // Pequeña pausa entre mensajes para no saturar la conexión
+        await new Promise((resolve) => setTimeout(resolve, 1500));
       }
+
+      console.log(`[SCHEDULER] Listo — ${sent} recordatorio(s) enviado(s), ${skipped} chat(s) sin evento hoy.`);
     },
     { timezone }
   );
-
-  console.log(`[SCHEDULER] Zona horaria: ${timezone}`);
 }
 
 module.exports = { startScheduler };

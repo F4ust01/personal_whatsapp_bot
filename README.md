@@ -287,3 +287,60 @@ timedatectl
 - El bot solo procesa mensajes que empiecen con `/`.
 - Si el servidor se reinicia, PM2 levanta el bot automáticamente.
 - `calendar.json` puede tener eventos de múltiples meses al mismo tiempo — el scheduler solo lee el del día actual.
+
+---
+
+## 👥 Funcionamiento multi-chat
+
+### Estructura de `calendar.json`
+
+Cada chat (personal o grupo) tiene su propio calendario independiente:
+
+```json
+{
+  "5491112345678@c.us": {
+    "2025-07-04": "Reunión con el equipo",
+    "2025-07-15": "Vencimiento factura"
+  },
+  "120363XXXXXXXXXX@g.us": {
+    "2025-07-04": "Presentación del proyecto",
+    "2025-07-20": "Sprint review"
+  },
+  "5499876543210@c.us": {
+    "2025-07-10": "Cumpleaños de mamá"
+  }
+}
+```
+
+- Cada `chatId` es la clave raíz.
+- Dentro, los eventos son pares `"YYYY-MM-DD": "descripción"`.
+- Los chats se registran automáticamente la primera vez que alguien usa `/agendar`.
+
+### Cómo se envían los recordatorios
+
+El cron de las 08:00 ya **no necesita un `CHAT_ID` fijo** en el `.env`. En cambio, itera todos los chats presentes en `calendar.json` y manda el recordatorio a cada uno que tenga evento ese día. Si un chat no tiene evento hoy, se saltea silenciosamente.
+
+### Agregar un chat nuevo
+
+Simplemente escribile al bot desde ese chat:
+```
+/agendar 2025-07-04 Mi primer evento
+```
+El chat queda registrado automáticamente en `calendar.json` y recibirá recordatorios desde el día siguiente.
+
+### Editar `calendar.json` manualmente para múltiples chats
+
+```bash
+# En el servidor
+nano ~/whatsapp-bot/storage/calendar.json
+```
+
+Para obtener el chatId de cualquier chat, enviá `/id` desde ese chat.
+
+### Nuevos comandos disponibles
+
+| Comando | Descripción |
+|---|---|
+| `/borrar YYYY-MM-DD` | Elimina el evento de esa fecha en el chat actual |
+| `/eventos mes YYYY-MM` | Lista todos los eventos del mes en el chat actual |
+| `/miseventos` | Lista todos los próximos eventos del chat actual |
